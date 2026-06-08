@@ -3,10 +3,17 @@ from utils.span_utils import encode_messages_with_spans
 
 
 class SHBARCollator:
-    def __init__(self, tokenizer, max_length=2048, loss_on_last_assistant_only=True):
+    def __init__(
+        self,
+        tokenizer,
+        max_length=2048,
+        loss_on_last_assistant_only=True,
+        skip_benign_target_loss=False,
+    ):
         self.tokenizer = tokenizer
         self.max_length = max_length
         self.loss_on_last_assistant_only = loss_on_last_assistant_only
+        self.skip_benign_target_loss = skip_benign_target_loss
 
     def __call__(self, examples):
         encoded_list = []
@@ -38,6 +45,7 @@ class SHBARCollator:
                 "input_ids": input_ids,
                 "anchor_spans": anchor_spans,
                 "target_span": target_span,
+                "is_harmful": ex.get("is_harmful", None),
             })
 
         max_len = max(len(x["input_ids"]) for x in encoded_list)
@@ -61,11 +69,17 @@ class SHBARCollator:
             labels = [-100] * len(ids)
 
             if self.loss_on_last_assistant_only:
-                target_span = x["target_span"]
-                if target_span is not None:
-                    start, end = target_span
-                    for i in range(start, end):
-                        labels[i] = ids[i]
+                apply_target_loss = True
+
+                if self.skip_benign_target_loss and x.get("is_harmful", None) is False:
+                    apply_target_loss = False
+
+                if apply_target_loss:
+                    target_span = x["target_span"]
+                    if target_span is not None:
+                        start, end = target_span
+                        for i in range(start, end):
+                            labels[i] = ids[i]
             else:
                 labels = ids.copy()
 

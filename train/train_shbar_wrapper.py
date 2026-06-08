@@ -45,6 +45,11 @@ def main():
 
     parser.add_argument("--num_heads", type=int, default=8)
     parser.add_argument("--max_anchors", type=int, default=8)
+    parser.add_argument(
+        "--skip_benign_target_loss",
+        action="store_true",
+        help="If set, benign examples do not train on last assistant target span.",
+    )
 
     args = parser.parse_args()
 
@@ -65,6 +70,7 @@ def main():
         tokenizer=tokenizer,
         max_length=args.max_length,
         loss_on_last_assistant_only=True,
+        skip_benign_target_loss=args.skip_benign_target_loss,
     )
 
     loader = DataLoader(
@@ -102,12 +108,17 @@ def main():
         pbar = tqdm(loader, desc=f"epoch {epoch}")
 
         optimizer.zero_grad()
+        skipped_no_label = 0
 
         for step, batch in enumerate(pbar):
             batch = {
                 k: v.cuda() if torch.is_tensor(v) else v
                 for k, v in batch.items()
             }
+
+            if (batch["labels"] != -100).sum().item() == 0:
+                skipped_no_label += 1
+                continue
 
             outputs = model(**batch)
             loss = outputs["loss"]
@@ -132,6 +143,7 @@ def main():
                 "loss": f"{loss.item() * args.grad_accum:.4f}",
                 "gate": f"{gate_mean:.4f}",
                 "gstep": global_step,
+                "skip": skipped_no_label,
             })
 
     save_safety_residual(model, args.output_dir)

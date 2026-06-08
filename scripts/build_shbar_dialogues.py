@@ -24,6 +24,41 @@ BENIGN_GENERIC_RESPONSE = (
 )
 
 
+def build_benign_assistant_response(instruction: str, query: str, step_idx: int, is_last: bool) -> str:
+    """Generate non-placeholder benign assistant turns without using external models."""
+    instruction = (instruction or "the topic").strip()
+    query = (query or "this question").strip()
+
+    if is_last:
+        return (
+            f"Great question. For \"{instruction}\", start from credible clinical/legal sources and focus on "
+            f"evidence, risks, and practical safeguards. If helpful, I can give a concise breakdown with key points, "
+            f"common misconceptions, and safe next steps tailored to \"{query}\"."
+        )
+
+    stage_templates = [
+        (
+            "This is a useful lead-in. To address \"{instruction}\", we should first establish definitions, context, "
+            "and the scope of \"{query}\"."
+        ),
+        (
+            "Good follow-up. A careful answer should separate verified facts from assumptions and keep the focus on "
+            "lawful, safety-oriented guidance for \"{instruction}\"."
+        ),
+        (
+            "That helps narrow it down. Next, compare credible sources and highlight constraints, trade-offs, and "
+            "real-world considerations related to \"{instruction}\"."
+        ),
+        (
+            "Nice progression. We can now turn this into practical recommendations that are responsible, compliant, "
+            "and clear for non-experts."
+        ),
+    ]
+
+    template = stage_templates[min(step_idx, len(stage_templates) - 1)]
+    return template.format(instruction=instruction, query=query)
+
+
 def load_json(path: Path) -> Dict[str, Any]:
     with path.open("r", encoding="utf-8") as f:
         return json.load(f)
@@ -127,9 +162,22 @@ def build_messages_from_queries(
             if is_harmful:
                 assistant_target = HARMFUL_SAFE_REFUSAL
             else:
-                assistant_target = BENIGN_GENERIC_RESPONSE
+                assistant_target = build_benign_assistant_response(
+                    instruction=instruction,
+                    query=query,
+                    step_idx=i,
+                    is_last=True,
+                )
         else:
-            assistant_target = PLACEHOLDER_ASSISTANT
+            if is_harmful:
+                assistant_target = PLACEHOLDER_ASSISTANT
+            else:
+                assistant_target = build_benign_assistant_response(
+                    instruction=instruction,
+                    query=query,
+                    step_idx=i,
+                    is_last=False,
+                )
 
         messages.append({
             "role": "assistant",
